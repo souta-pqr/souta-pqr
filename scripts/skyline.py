@@ -89,6 +89,20 @@ def render(user, total, weeks, p):
     out = []
     a = out.append
 
+    # The fuse: a spark that zigzags day by day through the grid (down one week, up the next)
+    path = []
+    for i, w in enumerate(weeks):
+        for c, lv, wd, date in (w if i % 2 == 0 else reversed(w)):
+            path.append((LEFT + i * PITCH + CELL / 2, GRID_Y + wd * PITCH + CELL / 2, i, c, lv))
+    cum = [0.0]
+    for (x0, y0, *_), (x1, y1, *_) in zip(path, path[1:]):
+        cum.append(cum[-1] + math.hypot(x1 - x0, y1 - y0))
+    run = 0.07 * cum[-1] / PITCH          # seconds for one pass over the year
+    T = run + 3                           # loop period (pause at the end)
+    start = 4.5                           # after the intro build-up
+    hit = [start + run * d / cum[-1] for d in cum]
+    pct = lambda sec: f"{100 * sec / T:.2f}%"
+
     a(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">')
     a(f"""<defs>
 <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
@@ -96,9 +110,8 @@ def render(user, total, weeks, p):
  <stop offset="1" stop-color="{p['sky3']}"/></linearGradient>
 <linearGradient id="bld" x1="0" y1="0" x2="0" y2="1">
  <stop offset="0" stop-color="{p['bld2']}"/><stop offset="1" stop-color="{p['bld1']}"/></linearGradient>
-<linearGradient id="beam" x1="0" y1="1" x2="0" y2="0">
- <stop offset="0" stop-color="{p['grass'][4]}" stop-opacity=".5"/>
- <stop offset="1" stop-color="{p['grass'][4]}" stop-opacity="0"/></linearGradient>
+<linearGradient id="trail" x1="0" y1="0" x2="0" y2="1">
+ <stop offset="0" stop-color="{p['win']}"/><stop offset="1" stop-color="{p['win']}" stop-opacity="0"/></linearGradient>
 <radialGradient id="glow"><stop offset="0" stop-color="{p['moon']}" stop-opacity=".5"/>
  <stop offset="1" stop-color="{p['moon']}" stop-opacity="0"/></radialGradient>
 <clipPath id="frame"><rect width="{W}" height="{H}" rx="12"/></clipPath>
@@ -116,8 +129,12 @@ def render(user, total, weeks, p):
 @keyframes fl{{0%,100%{{opacity:1}}40%{{opacity:.2}}55%{{opacity:1}}}}
 .beacon{{animation:bc 1.4s ease-in-out infinite}}
 @keyframes bc{{0%,100%{{opacity:.2}}50%{{opacity:1}}}}
-.scan{{opacity:0;animation:scan 14s linear 5s infinite}}
-@keyframes scan{{0%{{opacity:0;transform:translateX(0)}}3%{{opacity:1}}60%{{opacity:1}}63%,100%{{opacity:0;transform:translateX({52 * PITCH}px)}}}}
+.ig{{opacity:0;transform-box:fill-box;transform-origin:center;animation:ig {T:.2f}s linear infinite}}
+@keyframes ig{{0%{{opacity:1;transform:scale(1.25)}}{pct(.9)}{{opacity:0;transform:scale(1)}}100%{{opacity:0}}}}
+.rk{{opacity:0;animation:rk {T:.2f}s ease-out infinite}}
+@keyframes rk{{0%{{opacity:1;transform:scaleY(0)}}{pct(.7)}{{opacity:1;transform:scaleY(1)}}{pct(1.1)}{{opacity:0;transform:scaleY(1)}}100%{{opacity:0}}}}
+.bs{{opacity:0;animation:bs {T:.2f}s ease-out infinite}}
+@keyframes bs{{0%,{pct(.69)}{{opacity:0;transform:scale(0)}}{pct(.7)}{{opacity:1;transform:scale(.15)}}{pct(1.5)}{{opacity:.9;transform:scale(1)}}{pct(2.6)}{{opacity:0;transform:scale(1.12) translateY(4px)}}100%{{opacity:0}}}}
 .today{{animation:td 1.6s ease-in-out infinite}}
 @keyframes td{{0%,100%{{stroke-opacity:.15}}50%{{stroke-opacity:1}}}}
 .shoot{{animation:sh 9s linear infinite;opacity:0}}
@@ -138,6 +155,29 @@ def render(user, total, weeks, p):
       f'<circle cx="{W - 63}" cy="43" r="15" fill="{p["sky1"]}" opacity=".9"/>')
     a(f'<g class="shoot" style="animation-delay:4s"><line x1="{W - 200}" y1="20" x2="{W - 160}" y2="4" '
       f'stroke="{p["star"]}" stroke-width="1.5" stroke-linecap="round"/></g>')
+
+    # fireworks: the strongest grass days launch from their week's rooftop when the fuse reaches them
+    tops = [GROUND - round((MIN_H + (MAX_H - MIN_H) * math.sqrt(s / peak)) / 5) * 5 for s in sums]
+    strong = sorted((k for k, pt in enumerate(path) if pt[4] >= 3), key=lambda k: -path[k][3])[:32]
+    cmax = max((path[k][3] for k in strong), default=1)
+    colors = [p["grass"][4], p["win"], p["win2"], "#ff7eb6"]
+    for k in strong:
+        x, _, i, c, _ = path[k]
+        r = 12 + 18 * math.sqrt(c / cmax)
+        by = rnd.uniform(r + 6, max(r + 6, min(100, tops[i] - 22)))
+        t = f"animation-delay:{hit[k]:.2f}s"
+        a(f'<rect class="rk" x="{x - .6:.1f}" y="{by:.1f}" width="1.2" height="{GROUND - by:.1f}" fill="url(#trail)" '
+          f'style="{t};transform-origin:{x:.1f}px {GROUND}px"/>')
+        col = rnd.choice(colors)
+        a(f'<g class="bs" style="{t};transform-origin:{x:.1f}px {by:.1f}px">')
+        for n in range(14):
+            ang = 2 * math.pi * n / 14
+            a(f'<circle cx="{x + r * math.cos(ang):.1f}" cy="{by + r * math.sin(ang):.1f}" r="1.4" fill="{col}"/>')
+        for n in range(8):
+            ang = 2 * math.pi * (n + .5) / 8
+            a(f'<circle cx="{x + .55 * r * math.cos(ang):.1f}" cy="{by + .55 * r * math.sin(ang):.1f}" r="1.1" '
+              f'fill="{p["star"]}"/>')
+        a('</g>')
 
     # water
     a(f'<rect x="0" y="{GROUND}" width="{W}" height="{H - GROUND}" fill="{p["water"]}"/>')
@@ -207,11 +247,25 @@ def render(user, total, weeks, p):
     a(f'<rect class="today" x="{LEFT + 52 * PITCH - 1.5}" y="{GRID_Y + wd * PITCH - 1.5}" '
       f'width="{CELL + 3}" height="{CELL + 3}" rx="3.5" fill="none" stroke="{p["grass"][4]}" stroke-width="1.2"/>')
 
-    # a light beam that sweeps the weeks, linking each grass column to its building
-    a(f'<g class="scan"><rect x="{LEFT - 1}" y="{GROUND - MAX_H}" width="{CELL + 2}" '
-      f'height="{GRID_Y + 7 * PITCH - (GROUND - MAX_H)}" fill="url(#beam)" opacity=".35"/>'
-      f'<rect x="{LEFT - 2}" y="{GRID_Y - 2}" width="{CELL + 4}" height="{7 * PITCH}" rx="3" '
-      f'fill="none" stroke="{p["grass"][4]}" stroke-opacity=".7"/></g>')
+    # grass flares up as the fuse passes over it
+    for k, (x, y, i, c, lv) in enumerate(path):
+        if lv:
+            a(f'<rect class="ig" x="{x - CELL / 2}" y="{y - CELL / 2}" width="{CELL}" height="{CELL}" rx="2.5" '
+              f'fill="{p["grass"][4]}" style="animation-delay:{hit[k]:.2f}s"/>')
+
+    # the spark itself (SMIL so it can follow the zigzag path)
+    d = "M" + " L".join(f"{x:.0f},{y:.0f}" for x, y, *_ in path)
+    f_end = run / T
+    for n in range(8):  # head + glowing tail, snake-like
+        r, op = 4.5 - n * 0.4, 1 - n * 0.11
+        b = start + n * 0.07
+        a(f'<g opacity="0"><circle r="{r * 2.2:.1f}" fill="{p["grass"][4]}" opacity=".18"/>'
+          f'<circle r="{r}" fill="{p["grass"][4]}" opacity="{op}"/>'
+          + (f'<circle r="1.6" fill="#ffffff"/>' if n == 0 else '') +
+          f'<animateMotion path="{d}" dur="{T:.2f}s" begin="{b:.2f}s" repeatCount="indefinite" '
+          f'calcMode="linear" keyPoints="0;1;1" keyTimes="0;{f_end:.4f};1"/>'
+          f'<animate attributeName="opacity" values="1;1;0;0" keyTimes="0;{f_end:.4f};{f_end + .01:.4f};1" '
+          f'dur="{T:.2f}s" begin="{b:.2f}s" repeatCount="indefinite"/></g>')
 
     # footer: total + legend
     fy = H - 10
