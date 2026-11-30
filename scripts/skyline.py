@@ -158,12 +158,12 @@ def render(user, total, weeks, p):
 
     # fireworks: the strongest grass days launch from their week's rooftop when the fuse reaches them
     tops = [GROUND - round((MIN_H + (MAX_H - MIN_H) * math.sqrt(s / peak)) / 5) * 5 for s in sums]
-    strong = sorted((k for k, pt in enumerate(path) if pt[4] >= 3), key=lambda k: -path[k][3])[:32]
+    strong = sorted((k for k, pt in enumerate(path) if pt[3] > 0), key=lambda k: -path[k][3])[:45]
     cmax = max((path[k][3] for k in strong), default=1)
     colors = [p["grass"][4], p["win"], p["win2"], "#ff7eb6"]
     for k in strong:
         x, _, i, c, _ = path[k]
-        r = 12 + 18 * math.sqrt(c / cmax)
+        r = 8 + 22 * math.sqrt(c / cmax)
         by = rnd.uniform(r + 6, max(r + 6, min(100, tops[i] - 22)))
         t = f"animation-delay:{hit[k]:.2f}s"
         a(f'<rect class="rk" x="{x - .6:.1f}" y="{by:.1f}" width="1.2" height="{GROUND - by:.1f}" fill="url(#trail)" '
